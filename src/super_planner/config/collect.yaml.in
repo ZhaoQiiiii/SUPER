@@ -1,0 +1,233 @@
+# SUPER 采集配置（模板）
+#
+# 同一个文件同时喂给两个节点：
+#   - super_planner/fsm_node     读取 fsm / super_planner / traj_opt / astar / rog_map
+#   - perfect_drone_sim/perfect_drone 读取顶层 sensing_* / lidar_* / init_* / pcd_* 等
+#
+# 5 个占位符由同目录的 gen_collect_config.py 在每轮采集前替换：
+#   {{PCD_PATH}} {{INIT_X}} {{INIT_Y}} {{INIT_Z}} {{INIT_YAW}}
+#
+# 飞行风格沿用采集基线：max_vel 1.0 m/s、yaw 角速度 1.8 rad/s，
+# 与旧数据集的运动分布保持一致。改动这些值前先确认不会破坏数据可比性。
+
+fsm:
+  click_goal_en: true
+  # SUPER 内部名字；启动时由 run_super.sh remap 到采集侧的 /goal_pos
+  click_goal_topic: "/super/goal_pos"
+  # 必须为负（< -5），否则 SUPER 会用该值覆盖目标点的 z 高度
+  click_height: -999.0
+  # 允许从目标消息的四元数读取朝向；原地转向走 goal_yaw_topic
+  click_yaw_en: true
+  goal_yaw_topic: "/super/goal_yaw"
+  goal_yaw_timeout_s: 0.5
+  replan_rate: 10.0
+  # perfect_drone 硬编码订阅该话题，不要改
+  cmd_topic: "/super/planner/pos_cmd"
+  mpc_cmd_topic: "/super/planner/poly_traj"
+  timer_en: true
+  # FOV 视锥可视化（/super/planner/vis/fov）：角度单位 rad，距离单位 m。
+  fov_vis_en: true
+  fov_top_angle: 0.6
+  fov_left_angle: 0.76
+  fov_right_angle: 0.76
+  fov_vis_dist: 1.0
+
+super_planner:
+  backup_traj_en: true
+  detailed_log_en: false
+  visualization_en: true
+  use_fov_cut: false
+  print_log: false
+  visual_process: false
+  frontend_in_known_free: false
+  # 用 gi_.goal_yaw（目标四元数或 /goal_yaw 解析来的朝向）作为轨迹终点朝向约束
+  goal_yaw_en: true
+  goal_vel_en: false
+  corridor_bound_dis: 3
+  corridor_line_max_length: 3
+  safe_corridor_line_max_length: 999
+  iris_iter_num: 2
+  obs_skip_num: 2
+  replan_forward_dt: 0.1
+  # 规划视野不得超过 LiDAR 量程（顶层 sensing_horizon），否则会往未知区域规划
+  planning_horizon: 5.0
+  sensing_horizon: 5.0
+  receding_dis: 1.0
+  robot_r: 0.2
+  # 0.6π rad/s，保证相机转头速度与既有数据一致
+  yaw_dot_max: 1.8
+  # Yaw mode: 1 heading to velocity, 2 heading to goal
+  # 注意：本版本 SUPER 只解析该参数，代码里没有任何使用点，改它没有效果
+  yaw_mode: 1
+  mpc_horizon: 15
+
+
+traj_opt:
+  switch:
+    save_log_en: false
+    print_optimizer_log: false
+
+  boundary:
+    # 飞行风格：max_vel 1.0 m/s 沿用采集基线
+    max_vel: 1.0
+    max_acc: 3.0
+    max_jerk: 10.0
+    max_omg: 1.8
+    max_acc_thr: 10.0
+    min_acc_thr: 2.0
+    penna_margin: 0.05
+
+  exp_traj:
+    # 1 for xi 2 for pos
+    pos_constraint_type: 1
+    energy_cost_type: 4
+    block_energy_cost: false
+    opt_accuracy: 5.0e-6
+    scale_factor: 1.0
+    integral_reso: 15
+    smooth_eps: 0.01
+    penna_t: 1.0e+8
+    penna_pos: 5.0e+8
+    penna_vel: 5.0e+8
+    penna_acc: 5.0e+8
+    penna_jerk: -5.0e+11
+    penna_attract: -1.0e+7
+    penna_omg: 5.0e+8
+    penna_thr: 5.0e+8
+
+  backup_traj:
+    uniform_time_en: true
+    pos_constraint_type: 1
+    piece_num: 2
+    energy_cost_type: 4
+    block_energy_cost: true
+    opt_accuracy: 1.0e-6
+    scale_factor: 1.0
+    integral_reso: 12
+    smooth_eps: 0.01
+    penna_t: 1.0e+6
+    penna_ts: 1.0e+7
+    penna_pos: 1.0e+10
+    penna_vel: 1.0e+8
+    penna_acc: 1.0e+8
+    penna_jerk: -1.0e+8
+    penna_omg: 5.0e+8
+    penna_thr: 5.0e+8
+
+  flatness:
+    mass: 1.64
+    dh: 0.35
+    dv: 0.35
+    cp: 0.001
+    v_eps: 0.0001
+    grav: 9.81
+
+
+astar:
+  map_voxel_num: [ 500, 500, 100 ]
+  visual_process: false
+  allow_diag: true
+  # 0 DIAG; 1 MANHATTAN; 2 EUCLIDEAN
+  heu_type: 2
+  debug_visualization_en: false
+
+
+rog_map:
+  resolution: 0.1
+  inflation_resolution: 0.1
+  # 3 * 0.1 = 0.3 m，与旧 .occ 的膨胀半径一致
+  inflation_step: 3
+  unk_inflation_en: false
+  unk_inflation_step: 1
+  map_size: [ 20, 20, 6 ]
+  # 启用了 map_sliding，该值不生效
+  fix_map_origin: [ 0,0,1.5 ]
+  frontier_extraction_en: false
+
+  # Virtual ceil and ground
+  virtual_ceil_height: 6.0
+  virtual_ground_height: -1.5
+
+  load_pcd_en: false
+
+  map_sliding:
+    enable: true
+    # The minimum distance [m] to slide the map.
+    threshold: 2.0
+
+  esdf:
+    enable: false
+    resolution: 0.1
+    # The range of esdf around the odom [m].
+    local_update_box: [ 5,5,3 ]
+
+  # 由 perfect_drone 发布：局部 LiDAR 扫描与里程计
+  ros_callback:
+    enable: true
+    cloud_topic: "/super/sim/cloud_registered"
+    # perfect_drone 的原生里程计话题（采集侧消费者已统一到该话题）
+    odom_topic: "/super/sim/lidar_slam/odom"
+    odom_timeout: 0.5
+
+
+  visualization:
+    enable: true
+    use_dynamic_reconfigure: false
+    time_rate: 2
+    frame_rate: 0
+    range: [ 10, 10, 4 ]
+    min_height: 0.0
+    max_height: 2.0
+    frame_id: "world"
+    pub_unknown_map_en: false
+
+  intensity_thresh: -10
+  # 输入点云的时间降采样：保留 1/k。Mid-360 分辨率下这个值是主要 CPU 调节旋钮。
+  point_filt_num: 2
+
+  # 在线建图必须开启：沿射线清除自由空间，移动障碍离开后占据会衰减
+  raycasting:
+    enable: true
+    batch_update_size: 1
+    local_update_box: [ 20,20,5 ]
+    # The range of raycasting [m].
+    ray_range: [0.3, 6.0 ]
+
+    p_min: 0.12
+    p_miss: 0.49
+    p_free: 0.499
+    p_occ: 0.85
+    p_hit: 0.9
+    p_max: 0.98
+    unk_thresh: 1.0
+
+
+# ===== perfect_drone 仿真器 =====
+# PCD 由 pcd_path（绝对路径）或 pcd_name（相对 <perfect_drone_sim>/pcd/）指定；
+# 启动链统一用 _pcd_path 覆盖为 {{PCD_PATH}}。
+# mesh_resource 决定 /super/sim/vis/robot 的机体模型。
+mesh_resource: package://perfect_drone_sim/meshes/fake_drone.dae
+init_position:
+  x: {{INIT_X}}
+  y: {{INIT_Y}}
+  z: {{INIT_Z}}
+init_yaw: {{INIT_YAW}}
+# LiDAR 刷新频率 [Hz]；与 fsm/replan_rate 同量级即可
+sensing_rate: 10
+# 速度着色尾迹 /super/sim/vis/traj_with_vel
+traj_with_vel:
+  min_speed: 0.0
+  max_speed: 2.0
+  distance_threshold: 0.1
+sensing_blind: 0.1
+# LiDAR 量程 [m]；super_planner/planning_horizon 必须 ≤ 该值
+sensing_horizon: 6.0
+# LiDAR 模型：0=UNDEFINED 1=AVIA 2=GENERAL_360 3=MID_360。
+# MID_360 的竖直扫描为 -7°..+52°，vertical_fov 需 ≥104° 才不被裁切。
+lidar_type: 3
+is_360lidar: true
+# 每像素角度（°）：0.4° 对应 900×263 网格，是精度与 CPU 的折中
+polar_resolution: 0.4
+vertical_fov: 105.0
+pcd_path: "{{PCD_PATH}}"
+pcd_name: ""
