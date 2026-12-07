@@ -2,10 +2,11 @@
 """用模板生成每轮采集的 SUPER 运行配置（替换初始位姿与 PCD 路径）。"""
 
 import argparse
+import math
 import sys
 from pathlib import Path
 
-PLACEHOLDERS = ("{{PCD_PATH}}", "{{INIT_X}}", "{{INIT_Y}}", "{{INIT_Z}}", "{{INIT_YAW}}")
+PLACEHOLDERS = ("{{PCD_PATH}}", "{{INIT_X}}", "{{INIT_Y}}", "{{INIT_Z}}", "{{INIT_YAW}}", "{{MAX_VEL}}")
 
 
 def main():
@@ -16,7 +17,12 @@ def main():
     parser.add_argument("--init-y", type=float, required=True)
     parser.add_argument("--init-z", type=float, required=True)
     parser.add_argument("--init-yaw", type=float, required=True)
+    parser.add_argument("--max-vel", type=float, default=3.0,
+                        help="规划器速度上限 (m/s)")
     args = parser.parse_args()
+
+    if not math.isfinite(args.max_vel) or args.max_vel <= 0.0:
+        raise SystemExit("--max-vel 必须是有限正数: %s" % args.max_vel)
 
     template_path = Path(__file__).with_name("collect.yaml.in")
     if not template_path.is_file():
@@ -29,6 +35,7 @@ def main():
         "{{INIT_Y}}": repr(float(args.init_y)),
         "{{INIT_Z}}": repr(float(args.init_z)),
         "{{INIT_YAW}}": repr(float(args.init_yaw)),
+        "{{MAX_VEL}}": repr(float(args.max_vel)),
     }
 
     missing = [name for name in PLACEHOLDERS if name not in text]
@@ -48,8 +55,9 @@ def main():
 
     print(f"[gen_collect_config] -> {out_path}")
     print(
-        "[gen_collect_config] init_position=({}, {}, {}), init_yaw={}, pcd={}".format(
-            values["{{INIT_X}}"], values["{{INIT_Y}}"], values["{{INIT_Z}}"], values["{{INIT_YAW}}"], args.pcd
+        "[gen_collect_config] init_position=({}, {}, {}), init_yaw={}, max_vel={}, pcd={}".format(
+            values["{{INIT_X}}"], values["{{INIT_Y}}"], values["{{INIT_Z}}"],
+            values["{{INIT_YAW}}"], values["{{MAX_VEL}}"], args.pcd
         )
     )
 

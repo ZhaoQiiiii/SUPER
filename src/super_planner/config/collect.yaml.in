@@ -7,8 +7,9 @@
 # 5 个占位符由同目录的 gen_collect_config.py 在每轮采集前替换：
 #   {{PCD_PATH}} {{INIT_X}} {{INIT_Y}} {{INIT_Z}} {{INIT_YAW}}
 #
-# 飞行风格沿用采集基线：max_vel 1.0 m/s、yaw 角速度 1.8 rad/s，
-# 与旧数据集的运动分布保持一致。改动这些值前先确认不会破坏数据可比性。
+# 飞行风格沿用采集基线：max_vel 由 collection.max_vel 注入（默认 3.0 m/s），
+# yaw 角速度 1.8 rad/s，与旧数据集的运动分布保持一致。
+# 改动速度前先确认不会破坏数据可比性；2.0 m/s 试采使用独立 trial config。
 
 fsm:
   click_goal_en: true
@@ -68,8 +69,8 @@ traj_opt:
     print_optimizer_log: false
 
   boundary:
-    # 飞行风格：max_vel 1.0 m/s 沿用采集基线
-    max_vel: 1.0
+    # 飞行风格：由 collection.max_vel 注入，默认 3.0 m/s
+    max_vel: {{MAX_VEL}}
     max_acc: 3.0
     max_jerk: 10.0
     max_omg: 1.8
