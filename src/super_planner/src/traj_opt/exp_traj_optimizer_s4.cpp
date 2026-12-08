@@ -24,6 +24,8 @@
 #include <traj_opt/exp_traj_optimizer_s4.h>
 #include <utils/optimization/lbfgs.h>
 #include <ros_interface/ros_interface.hpp>
+#include <cstdlib>
+#include <fmt/format.h>
 
 #define POS_IDX 1
 #define VEL_IDX 2
@@ -881,9 +883,110 @@ bool ExpTrajOpt::optimize(const StatePVAJ &headPVAJ, const StatePVAJ &tailPVAJ,
         return false;
     }
 
-    if (!SimplifySFC(headPVAJ.col(0), tailPVAJ.col(0), sfcs)) {
-        cout << YELLOW << " -- [TrajOpt] Cannot simplify sfcs." << RESET << endl;
-        return false;
+    static const bool diagnostic_log =
+        std::getenv("SUPER_DIAGNOSTIC_LOG") != nullptr;
+    auto report_sfc = [&](const char *stage) {
+        int guide_outside = 0;
+        double max_violation = -1e9;
+        double min_clearance = 1e9;
+        double min_overlap = 1e9;
+        size_t max_index = 0;
+        size_t min_clearance_index = 0;
+        size_t min_overlap_index = 0;
+        Vec3f max_point = Vec3f::Zero();
+        for (size_t pi = 0; pi < guide_path.size(); ++pi) {
+            const Vec3f &point = guide_path[pi];
+            double best_violation = 1e9;
+            for (const auto &poly : sfcs) {
+                const MatD4f planes = poly.GetPlanes();
+                double worst_violation = -1e9;
+                for (int k = 0; k < planes.rows(); ++k) {
+                    const double violation =
+                        planes(k, 0) * point.x() +
+                        planes(k, 1) * point.y() +
+                        planes(k, 2) * point.z() +
+                        planes(k, 3);
+                    worst_violation = std::max(worst_violation, violation);
+                }
+                best_violation = std::min(best_violation, worst_violation);
+            }
+            if (best_violation > 0.0) {
+                ++guide_outside;
+                if (best_violation > max_violation) {
+                    max_violation = best_violation;
+                    max_index = pi;
+                    max_point = point;
+                }
+            } else {
+                const double clearance = -best_violation;
+                if (clearance < min_clearance) {
+                    min_clearance = clearance;
+                    min_clearance_index = pi;
+                }
+            }
+        }
+        bool head_inside = false;
+        bool tail_inside = false;
+        for (size_t i = 1; i < sfcs.size(); ++i) {
+            Polytope overlap = sfcs[i - 1].CrossWith(sfcs[i]);
+            Vec3f interior_pt;
+            const double depth = geometry_utils::findInteriorDist(overlap.GetPlanes(), interior_pt);
+            if (depth < min_overlap) {
+                min_overlap = depth;
+                min_overlap_index = i - 1;
+            }
+        }
+        for (const auto &poly : sfcs) {
+            head_inside = head_inside || poly.PointIsInside(headPVAJ.col(0), 0.0);
+            tail_inside = tail_inside || poly.PointIsInside(tailPVAJ.col(0), 0.0);
+        }
+        fmt::print(" -- [SUPER_DIAG] opt_sfc stage={} size={} guide_points={} guide_outside={} max_violation={} max_index={} max_point={} {} {} min_clearance={} min_clearance_index={} min_overlap={} min_overlap_index={} head_inside={} tail_inside={}\n",
+                   stage, sfcs.size(), guide_path.size(), guide_outside,
+                   max_violation, max_index,
+                   max_point.x(), max_point.y(), max_point.z(),
+                   min_clearance, min_clearance_index,
+                   min_overlap, min_overlap_index,
+                   head_inside ? 1 : 0, tail_inside ? 1 : 0);
+    };
+    if (diagnostic_log) {
+        report_sfc("before");
+    }
+
+    static const bool diagnostic_skip_simplify =
+        std::getenv("SUPER_DIAGNOSTIC_SKIP_SIMPLIFY_SFC") != nullptr;
+    static const bool diagnostic_restore_sfc =
+        std::getenv("SUPER_DIAGNOSTIC_RESTORE_SFC_ON_OUTSIDE") != nullptr;
+    PolytopeVec sfcs_before_simplify;
+    if (diagnostic_restore_sfc) {
+        sfcs_before_simplify = sfcs;
+    }
+    if (!diagnostic_skip_simplify) {
+        if (!SimplifySFC(headPVAJ.col(0), tailPVAJ.col(0), sfcs)) {
+            cout << YELLOW << " -- [TrajOpt] Cannot simplify sfcs." << RESET << endl;
+            return false;
+        }
+    }
+    if (diagnostic_restore_sfc) {
+        bool guide_outside = false;
+        for (const auto &point : guide_path) {
+            bool inside = false;
+            for (const auto &poly : sfcs) {
+                inside = inside || poly.PointIsInside(point, 0.01);
+            }
+            if (!inside) {
+                guide_outside = true;
+                break;
+            }
+        }
+        if (guide_outside) {
+            sfcs = sfcs_before_simplify;
+            if (diagnostic_log) {
+                fmt::print(" -- [SUPER_DIAG] opt_sfc restored_original size={}\n", sfcs.size());
+            }
+        }
+    }
+    if (diagnostic_log) {
+        report_sfc("after");
     }
 
     bool success{true};

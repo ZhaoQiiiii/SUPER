@@ -24,6 +24,7 @@
 #include <super_core/super_planner.h>
 #include <memory>
 #include <cmath>
+#include <cstdlib>
 #include <super_utils/scope_timer.hpp>
 #include <utils/optimization/polynomial_interpolation.h>
 #include <fmt/color.h>
@@ -381,6 +382,8 @@ namespace super_planner {
     RET_CODE SuperPlanner::generateExpTraj(ExpTraj &last_exp_traj_info, ExpTraj &out_exp_traj_info) {
         /* 1) Log the exp traj frontend time*/
         TimeConsuming t_exp_frontend("t_exp_frontend", false);
+        static const bool diagnostic_log =
+            std::getenv("SUPER_DIAGNOSTIC_LOG") != nullptr;
 
         // use hot init or not, just prepare a guide path, a guide t, init and fina state and sfc for exp traj opt
         StatePVAJ pos_init_state, pos_fina_state;
@@ -716,6 +719,29 @@ namespace super_planner {
             ros_ptr_->warn(" -- [SUPER] SearchPolytopeOnPath for new path failed");
             return FAILED;
         }
+        if (diagnostic_log) {
+            bool goal_in_any = false;
+            bool end_in_any = false;
+            for (const auto &poly : sfc) {
+                goal_in_any = goal_in_any || poly.PointIsInside(gi_.goal_p, 0.0);
+                end_in_any = end_in_any || poly.PointIsInside(guide_path.back(), 0.0);
+            }
+            fmt::print(" -- [SUPER_DIAG] sfc size={} connected_goal={} guide_end={} {} {} goal={} {} {} goal_in_any={} end_in_any={}\n",
+                       sfc.size(), connected_goal ? 1 : 0,
+                       guide_path.back().x(), guide_path.back().y(), guide_path.back().z(),
+                       gi_.goal_p.x(), gi_.goal_p.y(), gi_.goal_p.z(),
+                       goal_in_any ? 1 : 0, end_in_any ? 1 : 0);
+            for (size_t i = 0; i < sfc.size(); ++i) {
+                const auto &poly = sfc[i];
+                fmt::print(" -- [SUPER_DIAG] sfc[{}] surf={} goal_inside={} end_inside={} overlap={} seed={} {} {} -> {} {} {}\n",
+                           i, poly.SurfNum(),
+                           poly.PointIsInside(gi_.goal_p, 0.0) ? 1 : 0,
+                           poly.PointIsInside(guide_path.back(), 0.0) ? 1 : 0,
+                           poly.overlap_depth_with_last_one,
+                           poly.seed_line.first.x(), poly.seed_line.first.y(), poly.seed_line.first.z(),
+                           poly.seed_line.second.x(), poly.seed_line.second.y(), poly.seed_line.second.z());
+            }
+        }
         {
             TimeConsuming t_viz("tviz", false);
             ros_ptr_->vizExpSfc(sfc);
@@ -733,6 +759,11 @@ namespace super_planner {
         if ((pos_fina_state.col(0) - gi_.goal_p).norm() < cfg_.resolution * 2) {
             pos_fina_state.col(1).setZero();
             pos_fina_state.col(0) = gi_.goal_p;
+        }
+        if (diagnostic_log) {
+            fmt::print(" -- [SUPER_DIAG] pos_fina_state={} {} {} goal_dist={}\n",
+                       pos_fina_state.col(0).x(), pos_fina_state.col(0).y(), pos_fina_state.col(0).z(),
+                       (pos_fina_state.col(0) - gi_.goal_p).norm());
         }
 
         // optimize and update exp traj
@@ -1205,6 +1236,15 @@ namespace super_planner {
         path.insert(path.begin(), start_pt);
         if (ret_code == REACH_GOAL) {
             path.push_back(goal);
+        }
+        static const bool diagnostic_log =
+            std::getenv("SUPER_DIAGNOSTIC_LOG") != nullptr;
+        if (diagnostic_log) {
+            fmt::print(" -- [SUPER_DIAG] path_search ret={} start={} {} {} goal={} {} {} path_end={} {} {}\n",
+                       RET_CODE_STR[ret_code].c_str(),
+                       start_pt.x(), start_pt.y(), start_pt.z(),
+                       goal.x(), goal.y(), goal.z(),
+                       path.back().x(), path.back().y(), path.back().z());
         }
         return true;
     }

@@ -23,6 +23,7 @@
 
 #include <fsm/fsm.h>
 #include <memory>
+#include <cstdlib>
 
 using namespace super_utils;
 
@@ -60,7 +61,15 @@ namespace fsm {
             return;
         }
 
+        static const bool diagnostic_log =
+            std::getenv("SUPER_DIAGNOSTIC_LOG") != nullptr;
+        const Vec3f goal_before = gi_.goal_p;
         planner_ptr_->getMap()->getNearestInfCellNot(GridType::OCCUPIED, gi_.goal_p, gi_.goal_p, 3.0);
+        if (diagnostic_log && (gi_.goal_p - goal_before).norm() > 1e-6) {
+            fmt::print(" -- [SUPER_DIAG] effective_goal before={} {} {} after={} {} {}\n",
+                       goal_before.x(), goal_before.y(), goal_before.z(),
+                       gi_.goal_p.x(), gi_.goal_p.y(), gi_.goal_p.z());
+        }
 
         TimeConsuming replan_once_time("replan_once_time", false);
 
