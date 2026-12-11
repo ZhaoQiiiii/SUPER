@@ -1,0 +1,202 @@
+fsm:
+  click_goal_en: true
+  click_goal_topic: "/super/goal_pos"
+  click_height: -100
+  click_yaw_en: false
+  replan_rate: 15.0
+  cmd_topic: "/super/planner/pos_cmd"
+  mpc_cmd_topic: "/super/planner/poly_traj"
+  timer_en: true
+  fov_vis_en: true
+  fov_top_angle: 0.6
+  fov_left_angle: 0.76
+  fov_right_angle: 0.76
+  fov_vis_dist: 1.0
+
+super_planner:
+  visualization_en: true
+  use_fov_cut: false
+  print_log: false
+  frontend_in_known_free: false
+  goal_yaw_en: false
+  goal_vel_en: false
+  corridor_bound_dis: 3
+  corridor_line_max_length: 3
+  safe_corridor_line_max_length: 999
+  iris_iter_num: 2
+  obs_skip_num: 2
+  replan_forward_dt: 0.1
+  planning_horizon: 15.0
+  sensing_horizon: -1
+  receding_dis: 8.0
+  robot_r: 0.2
+  yaw_dot_max: 3.0
+
+
+traj_opt:
+  switch:
+    save_log_en: false
+    print_optimizer_log: false
+
+  boundary:
+    max_vel: 2.0
+    max_acc: 3.0
+    max_jerk: 20.0
+    max_omg: 2.5
+    max_acc_thr: 25
+    min_acc_thr: 6.0
+    penna_margin: 0.05
+
+  exp_traj:
+    # 1 for xi 2 for pos
+    pos_constraint_type: 1
+    block_energy_cost: false
+    opt_accuracy: 5.0e-6
+    integral_reso: 15
+    smooth_eps: 0.01
+    penna_t: 1.0e+8
+    penna_pos: 5.0e+8
+    penna_vel: 5.0e+8
+    penna_acc: 5.0e+8
+    penna_jerk: -5.0e+11
+    penna_attract: -1.0e+7
+    penna_omg: 5.0e+8
+    penna_thr: 5.0e+8
+
+  backup_traj:
+    uniform_time_en: true
+    pos_constraint_type: 1
+    piece_num: 2
+    block_energy_cost: true
+    opt_accuracy: 1.0e-6
+    integral_reso: 12
+    smooth_eps: 0.01
+    penna_t: 1.0e+6
+    penna_ts: 1.0e+7
+    penna_pos: 1.0e+10
+    penna_vel: 1.0e+8
+    penna_acc: 1.0e+8
+    penna_jerk: -1.0e+8
+    penna_omg: 5.0e+8
+    penna_thr: 5.0e+8
+
+  flatness:
+    mass: 1.64
+    dh: 0.35
+    dv: 0.35
+    cp: 0.001
+    v_eps: 0.0001
+    grav: 9.81
+
+
+astar:
+  map_voxel_num: [ 500, 500, 100 ]
+  visual_process: false
+  allow_diag: true
+  # 0 DIAG; 1 MANHATTAN; 2 EUCLIDEAN
+  heu_type: 2
+  debug_visualization_en: false
+
+
+rog_map:
+  resolution: 0.1
+  inflation_resolution: 0.1
+  inflation_step: 2
+  unk_inflation_en: false
+  unk_inflation_step: 1
+  map_size: [ 20, 20, 8 ]
+  # If the map rolling is disable, the map origin [m] should be set.
+  fix_map_origin: [ 0,0,1.5 ]
+  frontier_extraction_en: false
+
+  # Virtual ceil and ground
+  virtual_ceil_height: 6.0
+  virtual_ground_height: -1.5
+
+  load_pcd_en: false
+
+  map_sliding:
+    enable: true
+    # The minimum distance [m] to slide the map.
+    threshold: 0.3
+
+  esdf:
+    enable: false
+    resolution: 0.1
+    # The range of esdf around the odom [m].
+    local_update_box: [ 5,5,3 ]
+
+  # If [enable = true], the ROG-Map will actively take ros topic as input.
+  #  else user should call function [updateMap] to update the map.
+  ros_callback:
+    enable: true
+    cloud_topic: "/super/sim/cloud_registered"
+    odom_topic: "/super/sim/lidar_slam/odom"
+    odom_timeout: 2.0
+
+
+  visualization:
+    enable: true
+    # The rate of visualization [Hz], if set to 0, the visualization will not be triggered by frame.
+    time_rate: 2
+    # Visualization box extents along the odom [m]; the box is p ± range/2.
+    # Its z entry is ignored when min_height/max_height pin a fixed interval.
+    range: [ 10, 10, 4 ]
+    # Fixed world-frame height interval of the visualized box [m]. Setting both
+    # pins the box z to [min_height, max_height] instead of following the robot,
+    # shrinking the boxSearch volume. Map and planning are unaffected.
+    min_height: 0.0
+    max_height: 2.0
+    frame_id: "world"
+    pub_unknown_map_en: false
+
+  # Intensity filter for input point cloud. If the point intensity is less than this value,
+  # it will be ignored (to avoid noise like dusk).
+  intensity_thresh: -10
+  # The temporal downsample rate for input point cloud.
+  #  e.g. if set to k, the point cloud will be downsampled to 1/k.
+  point_filt_num: 1
+
+  # Probabilistc update
+  raycasting:
+    # if disable, the map will only maintain occupied information, and all other grid
+    # will be considered as unknown.
+    enable: false
+    batch_update_size: 1
+    local_update_box: [ 100,100,5 ]
+    # The range of raycasting [m].
+    ray_range: [0.5, 100 ]
+
+    p_min: 0.12
+    p_miss: 0.49
+    p_free: 0.499
+    p_occ: 0.85
+    p_hit: 0.9
+    p_max: 0.98
+    # The threshold of a non-occupied inf map grid to be considered as free. [0.0-1.0]
+    # for counter map, if each cell contains N cells in prob map, then only when
+    # N_unk > N * unk_thresh cells are unknown, the cell will be considered as unknown.
+    # example: 1) if unk_thresh is set 0.0, then once at least one cell in prob map is unknown,
+    #             the cell will be considered as unknown.
+    #         2) if unk_thresh is set to 1.0, then only all cells in prob map are unknown,
+    #             the cell will be considered as unknown.
+    # in all, 1.0 is more aggressive while 0.0 is more conservative.
+    unk_thresh: 1.0
+
+mesh_resource: package://perfect_drone_sim/meshes/fake_drone.dae
+init_position:
+  x: 0.0
+  y: 0.0
+  z: 1.0
+init_yaw: 0.0
+sensing_rate: 1
+traj_with_vel:
+  min_speed: 0.0
+  max_speed: 2.0
+  distance_threshold: 0.1
+sensing_blind: 0.1
+sensing_horizon: 10.0
+lidar_type: 3
+is_360lidar: true
+polar_resolution: 0.2
+vertical_fov: 105.0

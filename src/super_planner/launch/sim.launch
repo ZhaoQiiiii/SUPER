@@ -1,0 +1,14 @@
+<launch>
+    <arg name="config_path" default="$(find super_planner)/../../configs/sim.yaml"/>
+    <arg name="pcd_path" default=""/>
+
+    <node pkg="perfect_drone_sim" type="perfect_drone" name="perfect_drone" output="screen">
+        <param name="config_path" value="$(arg config_path)" type="string"/>
+        <param name="pcd_path" value="$(arg pcd_path)" type="string"/>
+    </node>
+
+    <node pkg="super_planner" name="super_fsm" type="fsm_node" output="screen">
+        <param name="config_path" value="$(arg config_path)" type="string"/>
+        <remap from="/super/goal_pos" to="/agent/core/goal_pos"/>
+    </node>
+</launch>

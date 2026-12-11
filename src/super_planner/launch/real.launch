@@ -1,0 +1,8 @@
+<launch>
+    <arg name="config_path" default="$(find super_planner)/../../configs/real.yaml"/>
+
+    <node pkg="super_planner" name="super_fsm" type="fsm_node" output="screen">
+        <param name="config_path" value="$(arg config_path)" type="string"/>
+        <remap from="/super/goal_pos" to="/agent/core/goal_pos"/>
+    </node>
+</launch>
