@@ -31,7 +31,6 @@
 
 #include "ros/ros.h"
 #include "geometry_msgs/PoseStamped.h"
-#include "geometry_msgs/QuaternionStamped.h"
 #include "nav_msgs/Path.h"
 #include "nav_msgs/Odometry.h"
 #include "quadrotor_msgs/PositionCommand.h"
@@ -39,14 +38,12 @@
 #include "std_msgs/Bool.h"
 #include "visualization_msgs/Marker.h"
 #include <cmath>
-#include <mutex>
 
 
 namespace fsm {
     class FsmRos1 : public Fsm {
         ros::NodeHandle nh_;
         ros::Subscriber goal_sub_;
-        ros::Subscriber goal_yaw_sub_;
         ros::Publisher cmd_pub, mpc_cmd_pub_, path_pub_, fov_pub_;
         ros::Publisher traj_done_pub_, adjusted_pub_, abandoned_pub_;
         ros::Timer execution_timer_, replan_timer_, cmd_timer_;
@@ -54,8 +51,6 @@ namespace fsm {
         rog_map::ROGMapROS::Ptr map_ptr_;
         quadrotor_msgs::PositionCommand latest_cmd;
         nav_msgs::Path path;
-        double last_yaw_stamp_{-1.0};
-        std::mutex yaw_input_mutex_;
 
         vector<quadrotor_msgs::PositionCommand> cmd_logs_;
 
@@ -342,62 +337,6 @@ namespace fsm {
             traj_done_pub_.publish(done);
         }
 
-        void yawCallback(const geometry_msgs::QuaternionStampedConstPtr &msg) {
-            std::lock_guard<std::mutex> guard(yaw_input_mutex_);
-            if (!msg->header.frame_id.empty() && msg->header.frame_id != "world") {
-                ROS_WARN_THROTTLE(5.0,
-                                  " -- [Fsm] ignore goal_yaw in frame '%s' (expected world).",
-                                  msg->header.frame_id.c_str());
-                return;
-            }
-            const auto &q = msg->quaternion;
-            if (!std::isfinite(q.w) || !std::isfinite(q.x) ||
-                !std::isfinite(q.y) || !std::isfinite(q.z)) {
-                ROS_WARN_THROTTLE(5.0, " -- [Fsm] ignore goal_yaw with non-finite quaternion.");
-                return;
-            }
-            const double norm_sq = q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z;
-            if (norm_sq < 1e-12) {
-                ROS_WARN_THROTTLE(5.0, " -- [Fsm] ignore goal_yaw with zero quaternion.");
-                return;
-            }
-            const double inv_norm = 1.0 / std::sqrt(norm_sq);
-            const double qw = q.w * inv_norm;
-            const double qx = q.x * inv_norm;
-            const double qy = q.y * inv_norm;
-            const double qz = q.z * inv_norm;
-            const double now = ros_ptr_->getSimTime();
-            if (now <= 0.0) {
-                return;
-            }
-            double stamp = msg->header.stamp.toSec();
-            if (!std::isfinite(stamp) || stamp <= 0.0) {
-                stamp = now;
-            }
-            if (stamp > now + cfg_.goal_yaw_timeout_s) {
-                ROS_WARN_THROTTLE(5.0,
-                                  " -- [Fsm] ignore goal_yaw from the future (stamp %.3f, now %.3f).",
-                                  stamp, now);
-                return;
-            }
-            if (stamp < now - cfg_.goal_yaw_timeout_s) {
-                ROS_WARN_THROTTLE(5.0,
-                                  " -- [Fsm] ignore stale goal_yaw (stamp %.3f, now %.3f).",
-                                  stamp, now);
-                return;
-            }
-            if (stamp <= last_yaw_stamp_) {
-                ROS_WARN_THROTTLE(5.0,
-                                  " -- [Fsm] ignore out-of-order goal_yaw (stamp %.3f <= %.3f).",
-                                  stamp, last_yaw_stamp_);
-                return;
-            }
-            last_yaw_stamp_ = stamp;
-            const double yaw = std::atan2(2.0 * (qw * qz + qx * qy),
-                                          1.0 - 2.0 * (qy * qy + qz * qz));
-            planner_ptr_->setYawReference(yaw, now);
-        }
-
         void init(const ros::NodeHandle &nh, const std::string &cfg_path) {
             // 初始化参数读取
             nh_ = nh;
@@ -406,7 +345,6 @@ namespace fsm {
             // 初始化Planner
             ros_ptr_ = std::make_shared<ros_interface::Ros1Interface>(nh_);
             planner_ptr_ = std::make_shared<SuperPlanner>(cfg_path, ros_ptr_, map_ptr_);
-            planner_ptr_->setYawReferenceTimeout(cfg_.goal_yaw_timeout_s);
             cmd_pub = nh_.advertise<quadrotor_msgs::PositionCommand>(cfg_.cmd_topic, 10);
             mpc_cmd_pub_ = nh_.advertise<quadrotor_msgs::PolynomialTrajectory>(cfg_.mpc_cmd_topic, 10);
             path_pub_ = nh_.advertise<nav_msgs::Path>("/super/planner/path", 100);
@@ -421,11 +359,6 @@ namespace fsm {
                 goal_sub_ = nh_.subscribe(cfg_.click_goal_topic, 1, &FsmRos1::goalCallback, this);
                 cout << YELLOW << " -- [Fsm] CLICKGOAL ENABLE." << RESET << endl;
                 cmd_cnt++;
-            }
-
-            if (!cfg_.goal_yaw_topic.empty()) {
-                goal_yaw_sub_ = nh_.subscribe(cfg_.goal_yaw_topic, 10, &FsmRos1::yawCallback, this);
-                cout << YELLOW << " -- [Fsm] GOAL YAW ENABLE: " << cfg_.goal_yaw_topic << RESET << endl;
             }
 
             if (cmd_cnt != 1) {
@@ -466,7 +399,6 @@ namespace fsm {
                 return;
             }
             if (machine_state_ != FOLLOW_TRAJ && machine_state_ != EMER_STOP) {
-                publishIdleYawCommand();
                 return;
             }
 
@@ -547,23 +479,7 @@ namespace fsm {
 
         void mainFsmTimerCallback(const ros::TimerEvent &event) {
             callMainFsmOnce();
-            planner_ptr_->updateYawReference();
-            if (planner_ptr_->consumeYawTrajectoryUpdate() &&
-                (machine_state_ == FOLLOW_TRAJ || machine_state_ == EMER_STOP)) {
-                publishPolyTraj();
-            }
             publishFovMarker();
-        }
-
-        void publishIdleYawCommand() {
-            StatePVAJ pvaj;
-            double yaw = 0.0, yaw_dot = 0.0;
-            if (!planner_ptr_->getOneIdleYawCommand(pvaj, yaw, yaw_dot)) {
-                return;
-            }
-            quadrotor_msgs::PositionCommand cmd;
-            fillPositionCommand(cmd, pvaj, yaw, yaw_dot, 0);
-            cmd_pub.publish(cmd);
         }
 
     };
