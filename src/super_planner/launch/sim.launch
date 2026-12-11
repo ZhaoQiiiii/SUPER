@@ -2,7 +2,7 @@
     <arg name="config_path" default="$(find super_planner)/../../configs/sim.yaml"/>
     <arg name="pcd_path" default=""/>
 
-    <node pkg="perfect_drone_sim" type="perfect_drone" name="perfect_drone" output="screen">
+    <node pkg="perfect_drone_sim" type="perfect_drone" name="perfect_drone" output="log">
         <param name="config_path" value="$(arg config_path)" type="string"/>
         <param name="pcd_path" value="$(arg pcd_path)" type="string"/>
     </node>
